@@ -16,7 +16,6 @@ RUN apt-get update \
         postgresql-client jq rsync openssh-client \
         fontconfig fonts-dejavu-core \
         iproute2 iptables \
-    && apt-get purge -y sudo \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://packages.twingate.com/apt/gpg.key \
         | gpg --dearmor -o /etc/apt/keyrings/twingate.gpg \
@@ -52,6 +51,16 @@ RUN curl -fsSL "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/b
 # der Gruppe sudo, ein Job haette sich damit jederzeit root holen koennen.
 COPY twingate-launch.sh /usr/local/bin/twingate-launch.sh
 RUN chmod +x /usr/local/bin/twingate-launch.sh
+
+# Karte 2620: eigener Schritt, nicht in der apt-Kette oben. Dort stand das purge zuerst, und ohne
+# SUDO_FORCE_REMOVE verweigert das sudo-Paket die Entfernung ("Refusing to remove sudo") — das
+# `|| true` hinter der Twingate-Installation hat den Abbruch verschluckt, das Image (Build
+# 47223013186) hatte sudo, aber kein twingate. `dpkg --force-depends` statt `apt-get purge`:
+# das Paket twingate haengt von sudo ab, apt wuerde es mit entfernen (lokal gebaut 04.12.2026).
+# Die beiden Pruefungen lassen den Build scheitern, statt ein Image ohne Tunnel auszuliefern.
+RUN SUDO_FORCE_REMOVE=yes dpkg --purge --force-depends sudo \
+    && ! command -v sudo \
+    && command -v twingate
 
 ENTRYPOINT ["/usr/local/bin/twingate-launch.sh"]
 CMD ["./bin/Runner.Listener", "run", "--startuptype", "service"]
