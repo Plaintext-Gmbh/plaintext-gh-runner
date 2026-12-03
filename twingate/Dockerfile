@@ -16,6 +16,7 @@ RUN apt-get update \
         postgresql-client jq rsync openssh-client \
         fontconfig fonts-dejavu-core \
         iproute2 iptables \
+    && apt-get purge -y sudo \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://packages.twingate.com/apt/gpg.key \
         | gpg --dearmor -o /etc/apt/keyrings/twingate.gpg \
@@ -45,12 +46,12 @@ RUN curl -fsSL "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/b
     && test -x "/opt/apache-maven-${MAVEN_VERSION}/bin/mvn"
     # kein `mvn --version` hier: das Image hat kein Java (setup-java kommt erst im Job)
 
-# CMD-Wrapper: läuft NACH dem base /entrypoint.sh (das die Runner-
-# Registration macht). Wir starten Twingate hier und chainen dann das
-# eigentliche Runner.Listener Kommando. So bleiben die config/registration
-# flows des base-Images intakt.
+# Karte 2620: Wrapper VOR dem base /entrypoint.sh. Er startet Twingate als root und exec't dann
+# /entrypoint.sh mit dem base-CMD; mit RUN_AS_ROOT=false (Compose) wechselt das base-Entrypoint
+# nach der Registrierung per gosu auf `runner`. sudo ist oben entfernt: der runner-User war in
+# der Gruppe sudo, ein Job haette sich damit jederzeit root holen koennen.
 COPY twingate-launch.sh /usr/local/bin/twingate-launch.sh
 RUN chmod +x /usr/local/bin/twingate-launch.sh
 
-# ENTRYPOINT bleibt unverändert (base: /entrypoint.sh — macht config etc.)
-CMD ["/usr/local/bin/twingate-launch.sh"]
+ENTRYPOINT ["/usr/local/bin/twingate-launch.sh"]
+CMD ["./bin/Runner.Listener", "run", "--startuptype", "service"]
