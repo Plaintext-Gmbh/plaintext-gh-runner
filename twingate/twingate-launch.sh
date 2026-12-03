@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# CMD-Wrapper für die twingate-Variante.
+# ENTRYPOINT-Wrapper für die twingate-Variante.
 #
-# Läuft NACH dem base /entrypoint.sh (das config + token + registration macht).
-# Hier: Twingate-Daemon hochfahren, dann das eigentliche Runner.Listener
-# Kommando exec'en — same args wie das base CMD wäre.
+# Karte 2620: Läuft VOR dem base /entrypoint.sh, als root. Hier: Twingate-Daemon hochfahren
+# (braucht root + NET_ADMIN), den Service-Key aus der Umgebung nehmen, dann `exec /entrypoint.sh`
+# mit dem base-CMD. Das base-Entrypoint registriert den Runner und wechselt bei
+# RUN_AS_ROOT=false selbst per gosu auf den User `runner` — damit laufen Runner.Listener und
+# jeder Job ohne root. Bis Karte 2620 lief dieses Skript als CMD NACH dem Entrypoint; der
+# Runner war dann zwingend root, weil der Twingate-Start root braucht.
 #
 # ENV:
 #   TWINGATE_SERVICE_KEY  – JSON service-account key (Inhalt, nicht Pfad)
@@ -98,7 +101,11 @@ else
   echo "[twingate-launch] TWINGATE_SERVICE_KEY not set — skipping Twingate"
 fi
 
-# Eigentliches Runner-Kommando (entspricht dem base-Image CMD).
-echo "[twingate-launch] launching Runner.Listener"
-cd /actions-runner
-exec ./bin/Runner.Listener run --startuptype service
+# Karte 2620: Der Key stand bis hier in der Umgebung von Runner.Listener und damit jedes Jobs
+# jedes Org-Repos (03.12.2026 gemessen in /proc/<pid>/environ). Gebraucht wird er nur oben.
+unset TWINGATE_SERVICE_KEY
+
+# Weiter mit dem base-Entrypoint (Registrierung, gosu runner bei RUN_AS_ROOT=false) und dem
+# base-CMD aus dem Dockerfile.
+echo "[twingate-launch] weiter mit /entrypoint.sh $*"
+exec /entrypoint.sh "$@"
