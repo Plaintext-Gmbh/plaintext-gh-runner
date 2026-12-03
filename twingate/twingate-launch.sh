@@ -67,7 +67,13 @@ elif [ -n "${TWINGATE_SERVICE_KEY:-}" ]; then
     || { echo "[twingate-launch] WARN: twingate setup failed"; }
 
   echo "[twingate-launch] starting daemon (headless)..."
-  twingate start || echo "[twingate-launch] WARN: twingate start exit non-zero"
+  # Karte 2620: Ab Twingate 2026.302 (Basis-Image Ubuntu 26.04) startet `twingate start` den
+  # Dienst ueber systemd — das gibt es im Container nicht, Exit 1, Tunnel nie online (Probelauf
+  # NAS 04.12.2026). Dann den Daemon so starten, wie es die mitgelieferte twingate.service tut.
+  if ! twingate start; then
+    echo "[twingate-launch] twingate start ohne systemd gescheitert — starte twingated direkt"
+    nohup twingated /etc/twingate/config.json >"${TWINGATED_LOG:-/var/log/twingated.out}" 2>&1 &
+  fi
 
   # Warten bis online
   TIMEOUT="${TWINGATE_TIMEOUT:-30}"

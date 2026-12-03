@@ -55,17 +55,23 @@ EOF
   chmod +x "$MOCK/ip"
 }
 
-mock_twingate() {   # $1 = "online" | "tot"
+mock_twingate() {   # $1 = "online" | "tot" | "ohne-systemd" (start scheitert, nur twingated hilft)
+  rm -f "$ARBEIT/twingated-laeuft"
   cat > "$MOCK/twingate" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
   setup) echo "Twingate Setup 2026.160.6555" ;;
-  start) echo "Twingate has been started" ;;
-  status) [ "$1" = online ] && echo online || echo not-running ;;
+  start) [ "$1" = ohne-systemd ] && exit 1; echo "Twingate has been started" ;;
+  status) if [ "$1" = online ] || [ -e "$ARBEIT/twingated-laeuft" ]; then echo online; else echo not-running; fi ;;
 esac
 exit 0
 EOF
-  chmod +x "$MOCK/twingate"
+  # Karte 2620: der Daemon selbst; nur er bringt im Fall "ohne-systemd" den Tunnel online.
+  cat > "$MOCK/twingated" <<EOF
+#!/usr/bin/env bash
+touch "$ARBEIT/twingated-laeuft"
+EOF
+  chmod +x "$MOCK/twingate" "$MOCK/twingated"
 }
 
 lauf() {   # $1=Titel  $2=ip-Modus  $3=twingate-Modus  $4=Key ("" = nicht gesetzt)
@@ -73,7 +79,7 @@ lauf() {   # $1=Titel  $2=ip-Modus  $3=twingate-Modus  $4=Key ("" = nicht gesetz
   local aus rc
   rm -f "$ARBEIT"/twingate-key.*.json
   aus=$(cd "$ARBEIT" && PATH="$MOCK:$PATH" TWINGATE_SERVICE_KEY="$4" TWINGATE_TIMEOUT=2 \
-        bash -c "cd '$ARBEIT' && sed -e 's#exec /entrypoint.sh#exec $ARBEIT/entrypoint.sh#' \
+        TWINGATED_LOG=$ARBEIT/tgd.out bash -c "cd '$ARBEIT' && sed -e 's#exec /entrypoint.sh#exec $ARBEIT/entrypoint.sh#' \
                                     -e 's#mktemp /tmp/twingate-key#mktemp $ARBEIT/twingate-key#' \
                                     '$SKRIPT' > lauf.sh && bash lauf.sh ./bin/Runner.Listener run --startuptype service" 2>&1)
   rc=$?
@@ -121,6 +127,13 @@ lauf C kein-tunnel tot "{\"key\":\"egal\"}"
 pruefe "ERROR statt WARN"                    "ERROR: Tunnel nach" 1
 pruefe "Runner startet NICHT"                "!RUNNER-GESTARTET"  1
 pruefe_key_weg "Key-Datei auch beim Abbruch entfernt"
+
+echo "== E: kein Host-Tunnel, twingate start ohne systemd (Twingate ab 2026.302) ======"
+lauf E kein-tunnel ohne-systemd "{\"key\":\"egal\"}"
+pruefe "twingated direkt gestartet"  "starte twingated direkt" 0
+pruefe "Tunnel wird aufgebaut"       "tunnel online after"     0
+pruefe "Runner startet"              "RUNNER-GESTARTET"        0
+pruefe_key_weg "Key-Datei nach erfolgreichem Start entfernt"
 
 echo "== D: kein Host-Tunnel, kein Key ==========================================="
 lauf D kein-tunnel tot ""
